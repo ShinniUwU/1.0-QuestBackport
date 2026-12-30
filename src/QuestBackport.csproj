@@ -10,12 +10,14 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
+  <!-- 5.0.0 on purpose: SPT refuses mods built against a newer version than the server.
+       If you bump this and 5.0.0 users show up with pitchforks, this comment told you so. -->
   <!-- Compile against SPT's NuGet packages, so no SPT install is needed to build.
        The server already ships these DLLs, so none of them are copied into the output. -->
   <ItemGroup>
-    <PackageReference Include="SPTushonka.Server.Core" Version="5.0.1" ExcludeAssets="runtime" />
-    <PackageReference Include="SPTushonka.DI" Version="5.0.1" ExcludeAssets="runtime" />
-    <PackageReference Include="SPTushonka.Common" Version="5.0.1" ExcludeAssets="runtime" />
-    <PackageReference Include="SPTushonka.Reflection" Version="5.0.1" ExcludeAssets="runtime" />
+    <PackageReference Include="SPTushonka.Server.Core" Version="5.0.0" ExcludeAssets="runtime" />
+    <PackageReference Include="SPTushonka.DI" Version="5.0.0" ExcludeAssets="runtime" />
+    <PackageReference Include="SPTushonka.Common" Version="5.0.0" ExcludeAssets="runtime" />
+    <PackageReference Include="SPTushonka.Reflection" Version="5.0.0" ExcludeAssets="runtime" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using SPTarkov.Server.Core.Utils;
+using Range = SemanticVersioning.Range;
 using Version = SemanticVersioning.Version;
 
 namespace QuestBackport;
@@ -15,12 +17,14 @@ public static class UpdateCheck
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"ShinnisQuestsBackport/{current}");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         using var doc = JsonDocument.Parse(await http.GetStringAsync(ApiUrl, cancellationToken));
-        return Newest(doc.RootElement, current);
+        return Newest(doc.RootElement, current, ProgramStatics.SPT_VERSION());
     }
 
-    // The Forge lists every published version; pick the highest one above ours.
+    // The Forge lists every published version; pick the highest one above ours
+    // that runs on this server's SPT. The 4.1 and 5.0 versions share one Forge page.
+    // We can drop this once everybody updates SPT on the same day. So, never.
     // Alphas and betas are only offered to people already running one.
-    public static Version? Newest(JsonElement response, Version current)
+    public static Version? Newest(JsonElement response, Version current, Version spt)
     {
         Version? newest = null;
         foreach (var v in response.GetProperty("data").GetProperty("versions").EnumerateArray())
@@ -28,6 +32,10 @@ public static class UpdateCheck
             if (!v.TryGetProperty("version", out var s) || !Version.TryParse(s.GetString(), out var parsed))
                 continue;
             if (parsed.IsPreRelease && !current.IsPreRelease)
+                continue;
+            if (!v.TryGetProperty("spt_version_constraint", out var c) || !Range.TryParse(c.GetString(), out var range))
+                continue;
+            if (!range.IsSatisfied(spt))
                 continue;
             if (newest == null || parsed > newest)
                 newest = parsed;

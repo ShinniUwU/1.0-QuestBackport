@@ -4,6 +4,7 @@
 
 - For SPT 5.0. SPT 4.1 stays on 0.4.x
 - SPT 5.0 has nearly all of the 1.0 quests itself, so the mod no longer changes any of SPT's quests. It only adds the 7 that are missing: the five Compensation for Damage quests, Tickets, Please and Postponed Reward
+- The update check only offers versions made for the SPT version you run
 - No longer needs WTT-ServerCommonLib or WTT-ContentBackport
 - Tickets, Please no longer lists an UZI PRO offer as a reward, SPT 5.0 unlocks that one with another quest
 

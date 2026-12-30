@@ -34,6 +34,7 @@ public record ModMetadata : IModMetadata
 
 // PostLoad + 5: after the database. Has to be done before SPT compares profiles with the quest table,
 // or players lose their progress on these quests.
+// Why + 5? Nobody knows. + 4 felt rude.
 [Injectable(InjectionType.Singleton, TypePriority = OnLoadOrder.PostLoad + 5)]
 public class QuestBackportMod(
     ISptLogger<QuestBackportMod> logger,
@@ -63,6 +64,7 @@ public class QuestBackportMod(
     }
 
     // SPT 5.0 has nearly all of the 1.0 quests itself. This only adds the ones it lacks, SPT's own version always wins.
+    // We used to ship 458 quests. Now we ship 7. This is what peak performance looks like.
     private async Task AddQuests(string dbDir)
     {
         var quests = await jsonUtil.DeserializeFromFileAsync<Dictionary<MongoId, Quest>>(Path.Combine(dbDir, "quests.json")) ?? [];

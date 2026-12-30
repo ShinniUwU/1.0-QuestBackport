@@ -32,6 +32,7 @@ public class LoginNoticePatch : AbstractPatch
         catch
         {
             // never let the notice break logging in
+            // if you got here with a debugger: hi. it was like this when we found it.
         }
     }
 }
