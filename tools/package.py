@@ -1,6 +1,6 @@
 # Build the mod and pack it as a drag-and-drop zip (SPT_Runtime/user/mods/<mod>).
 # Same as package.ps1, but runs on Linux and macOS too.
-# usage: python tools/package.py [--spt /path/to/SPT_Runtime] [--version 0.4.6]
+# usage: python tools/package.py [--version 0.5.0]
 import argparse
 import os
 import shutil
@@ -8,12 +8,8 @@ import subprocess
 import sys
 import zipfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import checks  # noqa: E402
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOD_NAME = "ShinnisQuestsBackport"
-DEFAULT_SPT = r"C:\SPT\SPT_Runtime" if os.name == "nt" else os.environ.get("SPT_DIR", "")
 
 
 def run(cmd):
@@ -32,13 +28,8 @@ def zip_dir(dist, zip_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--spt", default=DEFAULT_SPT, help="SPT_Runtime folder (or set SPT_DIR)")
-    ap.add_argument("--version", default="0.4.6")
+    ap.add_argument("--version", default="0.5.0")
     a = ap.parse_args()
-    if not a.spt:
-        sys.exit("pass --spt /path/to/SPT_Runtime or set SPT_DIR")
-    checks.spt_runtime(a.spt)
-    checks.data_files(os.path.join(ROOT, "data"), "wtt_ids.json", "tasks_pve.json", "tasks_pve_en.json")
 
     dist = os.path.join(ROOT, "dist")
     mod_dir = os.path.join(dist, "SPT_Runtime", "user", "mods", MOD_NAME)
@@ -47,11 +38,9 @@ def main():
 
     shutil.rmtree(mod_dir, ignore_errors=True)
     os.makedirs(mod_dir)
-    run([sys.executable, "-X", "utf8", os.path.join(ROOT, "tools", "build.py"),
-         os.path.join(ROOT, "data"), os.path.join(a.spt, "SPT_Data", "database"), mod_dir])
+    shutil.copytree(os.path.join(ROOT, "src", "db"), os.path.join(mod_dir, "db"))
     shutil.copy(os.path.join(ROOT, "src", "bin", "Release", f"{MOD_NAME}.dll"), mod_dir)
     shutil.copy(os.path.join(ROOT, "src", "config.json"), mod_dir)
-    shutil.move(os.path.join(mod_dir, "build_report.json"), os.path.join(dist, "build_report.json"))
 
     zip_path = os.path.join(dist, f"{MOD_NAME}-{a.version}.zip")
     if os.path.exists(zip_path):

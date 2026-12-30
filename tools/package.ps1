@@ -1,8 +1,7 @@
 # Build the mod and pack it as a drag-and-drop zip (SPT_Runtime/user/mods/<mod>).
-# usage: powershell -File tools\package.ps1 [-Spt C:\SPT\SPT_Runtime] [-Version 0.4.6]
+# usage: powershell -File tools\package.ps1 [-Version 0.5.0]
 param(
-    [string]$Spt = "C:\SPT\SPT_Runtime",
-    [string]$Version = "0.4.6"
+    [string]$Version = "0.5.0"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
@@ -15,11 +14,9 @@ if ($LASTEXITCODE) { throw "dotnet build failed" }
 
 if (Test-Path $modDir) { Remove-Item -Recurse -Force $modDir }
 New-Item -ItemType Directory -Force $modDir | Out-Null
-python -X utf8 (Join-Path $root "tools\build.py") (Join-Path $root "data") (Join-Path $Spt "SPT_Data\database") $modDir
-if ($LASTEXITCODE) { throw "build.py failed" }
+Copy-Item -Recurse (Join-Path $root "src\db") (Join-Path $modDir "db")
 Copy-Item (Join-Path $root "src\bin\Release\$modName.dll") $modDir
 Copy-Item (Join-Path $root "src\config.json") $modDir
-Move-Item (Join-Path $modDir "build_report.json") (Join-Path $dist "build_report.json") -Force
 
 $zip = Join-Path $dist "$modName-$Version.zip"
 if (Test-Path $zip) { Remove-Item $zip }

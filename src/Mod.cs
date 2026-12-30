@@ -1,14 +1,17 @@
 using System.Reflection;
-using System.Text.Json;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.DI;
-using SPTarkov.Server.Core.Helpers.Profile;
 using SPTarkov.Server.Core.Helpers.Server;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Spt.Mod;
+using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Routers;
 using SPTarkov.Server.Core.Services.Commerce;
+using SPTarkov.Server.Core.Services.Modding.Custom;
+using SPTarkov.Server.Core.Utils;
+using Path = System.IO.Path;
 using Range = SemanticVersioning.Range;
 using Version = SemanticVersioning.Version;
 
@@ -20,62 +23,34 @@ public record ModMetadata : IModMetadata
     public string Name { get; init; } = "Shinni's 1.0 QuestsBackport";
     public string Author { get; init; } = "ShinniUwU";
     public List<string>? Contributors { get; init; }
-    public Version Version { get; init; } = new("0.4.6");
-    public Range SptVersion { get; init; } = new("~4.1.0");
+    public Version Version { get; init; } = new("0.5.0");
+    public Range SptVersion { get; init; } = new("~5.0.0");
     public List<string>? Incompatibilities { get; init; }
-    public Dictionary<string, Range>? ModDependencies { get; init; } = new()
-    {
-        { "com.wtt.commonlib", new Range(">=3.0.0") },
-    };
+    public Dictionary<string, Range>? ModDependencies { get; init; }
     public string? Url { get; init; } = "https://github.com/ShinniUwU/1.0-QuestBackport";
     public string License { get; init; } = "MIT";
     public bool HasPrepatcher { get; init; } = false;
 }
 
-// PostLoad + 5: after the database and WTT-ContentBackport's 1.0 items,
-// and before RefFriendlyQuests (PostLoad + 14) so its Ref quest edits win.
+// PostLoad + 5: after the database. Has to be done before SPT compares profiles with the quest table,
+// or players lose their progress on these quests.
 [Injectable(InjectionType.Singleton, TypePriority = OnLoadOrder.PostLoad + 5)]
 public class QuestBackportMod(
     ISptLogger<QuestBackportMod> logger,
-    WTTServerCommonLib.WTTServerCommonLib wttCommon,
+    CustomQuestService customQuestService,
     TemplateTable templateTable,
-    TradersTable tradersTable,
+    ImageRouter imageRouter,
+    JsonUtil jsonUtil,
     ModHelper modHelper,
-    IReadOnlyList<SptMod> loadedMods,
-    MailSendService mailSendService,
-    ProfileHelper profileHelper
+    MailSendService mailSendService
 ) : IOnLoad
 {
     private const string Tag = "[Shinni's 1.0 QuestsBackport]";
 
-    // our quests that another mod's own version replaced
-    private readonly HashSet<string> _replaced = [];
-
-    private QuestTiers<MongoId>? _tiers;
-
     public async Task OnLoadAsync(CancellationToken cancellationToken)
     {
-        var assembly = Assembly.GetExecutingAssembly();
-        await wttCommon.CustomQuestZoneService.CreateCustomQuestZones(assembly);
-        await wttCommon.CustomLootspawnService.CreateCustomLootSpawns(assembly);
-        // offers 1.0 quests unlock that SPT's traders don't stock; must exist before quest assorts point at them
-        await wttCommon.CustomAssortSchemeService.CreateCustomAssortSchemes(assembly);
-        await wttCommon.CustomQuestService.CreateCustomQuests(assembly);
-        var modDir = modHelper.GetAbsolutePathToModFolder(assembly);
-        _tiers = QuestTiers<MongoId>.Load(Path.Combine(modDir, "db", "QuestTiers.json"), id => new MongoId(id));
-        await LoadOptional(assembly, modDir);
-        MoveUnlocks(modDir);
-        ReportLoaded(modDir);
-        if (_tiers != null)
-        {
-            QuestTierPatch.Tiers = _tiers;
-            QuestTierPatch.Profiles = profileHelper;
-            QuestTierPatch.Logger = logger;
-            new QuestTierPatch().Enable();
-            logger.Info($"{Tag} {_tiers.Count} quests unlock once enough quests are done at a loyalty level, like 1.0");
-            if (_tiers.OldOrderCount > 0)
-                logger.Info($"{Tag} {_tiers.OldOrderCount} quests 1.0 reordered keep the old order for profiles already past them");
-        }
+        var modDir = modHelper.GetAbsolutePathToModFolder(Assembly.GetExecutingAssembly());
+        await AddQuests(Path.Combine(modDir, "db"));
 
         var config = ModConfig.Load(Path.Combine(modDir, "config.json"), logger);
         if (config.CheckForUpdates)
@@ -87,92 +62,38 @@ public class QuestBackportMod(
         }
     }
 
-    private record OptionalMod(string Mod, string Name, string Note);
-
-    // db/Optional/<mod guid>/ holds quest versions that only make sense with that mod loaded:
-    // the real Wedge instead of the Goons, Icebreaker's own quests instead of the Lighthouse stand-ins.
-    private async Task LoadOptional(Assembly assembly, string modDir)
+    // SPT 5.0 has nearly all of the 1.0 quests itself. This only adds the ones it lacks, SPT's own version always wins.
+    private async Task AddQuests(string dbDir)
     {
-        var root = Path.Combine(modDir, "db", "Optional");
-        var index = Path.Combine(root, "index.json");
-        if (!File.Exists(index))
-            return;
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var entries = JsonSerializer.Deserialize<List<OptionalMod>>(File.ReadAllText(index), options) ?? [];
-        var loaded = loadedMods.Select(m => m.ModMetadata.ModGuid).ToHashSet();
-        var used = 0;
-        foreach (var entry in entries.Where(e => loaded.Contains(e.Mod)))
-        {
-            var dir = Path.Combine(root, entry.Mod);
-            if (Directory.Exists(Path.Combine(dir, "CustomQuests")))
-                await wttCommon.CustomQuestService.CreateCustomQuests(assembly, Path.Combine("db", "Optional", entry.Mod, "CustomQuests"));
-            var replaces = Path.Combine(dir, "replaces.json");
-            if (File.Exists(replaces))
-                Replace(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(replaces)) ?? [], entry.Name);
-            logger.Info($"{Tag} {entry.Name} found: {entry.Note}");
-            used++;
-        }
+        var quests = await jsonUtil.DeserializeFromFileAsync<Dictionary<MongoId, Quest>>(Path.Combine(dbDir, "quests.json")) ?? [];
+        var locales = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var file in Directory.GetFiles(Path.Combine(dbDir, "locales"), "*.json"))
+            locales[Path.GetFileNameWithoutExtension(file)] = await jsonUtil.DeserializeFromFileAsync<Dictionary<string, string>>(file) ?? [];
+        foreach (var file in Directory.GetFiles(Path.Combine(dbDir, "images")))
+            imageRouter.AddRoute($"/files/quest/icon/{Path.GetFileNameWithoutExtension(file)}", file);
 
-        if (used == 0)
-            logger.Info($"{Tag} no optional mods found, using the stand-ins");
-    }
-
-    // The other mod ships the same quest under its own id. Drop ours and move our trader offers behind theirs.
-    private void Replace(Dictionary<string, string> map, string modName)
-    {
-        var quests = templateTable.Quests;
-        foreach (var (ours, theirs) in map)
+        int added = 0, skipped = 0;
+        foreach (var (id, quest) in quests)
         {
-            if (!quests.ContainsKey(theirs))
+            if (templateTable.Quests.ContainsKey(id))
             {
-                logger.Warning($"{Tag} {modName} has no quest {theirs}, keeping our {ours}");
+                skipped++;
                 continue;
             }
 
-            quests.Remove(ours);
-            _replaced.Add(ours);
-            _tiers?.Rename(new MongoId(ours), new MongoId(theirs));
-            foreach (var trader in tradersTable.Values)
-            {
-                if (trader.QuestAssort == null)
-                    continue;
-                foreach (var locks in trader.QuestAssort.Values)
-                foreach (var assort in locks.Where(l => l.Value == ours).Select(l => l.Key).ToList())
-                    locks[assort] = new MongoId(theirs);
-            }
-        }
-    }
-
-    private record MovedUnlock(string From, string To);
-
-    // db/MovedUnlocks.json, written by tools/build.py: trader offers 1.0 unlocks from another quest than SPT
-    // (the Mk-18 at Jaeger LL4 came from Hunter, 1.0 gives it for The Tarkov Shooter - Part 7, SPT's Part 8).
-    private void MoveUnlocks(string modDir)
-    {
-        var path = Path.Combine(modDir, "db", "MovedUnlocks.json");
-        if (!File.Exists(path))
-            return;
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var moves = JsonSerializer.Deserialize<Dictionary<string, MovedUnlock>>(File.ReadAllText(path), options) ?? [];
-        var moved = 0;
-        foreach (var trader in tradersTable.Values)
-        {
-            if (trader.QuestAssort == null)
-                continue;
-            foreach (var locks in trader.QuestAssort.Values)
-            foreach (var assort in locks.Keys.ToList())
-            {
-                // only while the offer still waits on SPT's quest, another mod may have moved it already
-                if (moves.TryGetValue(assort.ToString(), out var move) && locks[assort] == move.From)
-                {
-                    locks[assort] = new MongoId(move.To);
-                    moved++;
-                }
-            }
+            var keys = quest.Conditions.AvailableForFinish.Select(c => c.Id.ToString()).ToHashSet();
+            var text = locales.ToDictionary(
+                l => l.Key,
+                l => l.Value.Where(t => t.Key.StartsWith(id.ToString()) || keys.Contains(t.Key)).ToDictionary()
+            );
+            var result = customQuestService.CreateQuest(new NewQuestDetails { NewQuest = quest, Locales = text });
+            if (result.Success)
+                added++;
+            else
+                logger.Warning($"{Tag} quest {id} did not load: {string.Join(", ", result.Errors)}");
         }
 
-        if (moved < moves.Count)
-            logger.Warning($"{Tag} moved {moved}/{moves.Count} trader offers to their 1.0 quest");
+        logger.Success($"{Tag} added {added}/{quests.Count} quests" + (skipped > 0 ? $", SPT already has {skipped}" : ""));
     }
 
     private async Task CheckForUpdate(ModConfig config)
@@ -195,31 +116,5 @@ public class QuestBackportMod(
         {
             logger.Debug($"[Shinni's 1.0 QuestsBackport] update check failed: {e.Message}");
         }
-    }
-
-    // WTT only logs on failure, so count what actually reached the quest table.
-    private void ReportLoaded(string modDir)
-    {
-        var questDir = Path.Combine(modDir, "db", "CustomQuests");
-        var quests = templateTable.Quests;
-        int expected = 0, present = 0;
-        foreach (var file in Directory.GetFiles(questDir, "*.json", SearchOption.AllDirectories))
-        {
-            if (!file.Contains($"{Path.DirectorySeparatorChar}Quests{Path.DirectorySeparatorChar}"))
-                continue;
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
-            foreach (var quest in doc.RootElement.EnumerateObject())
-            {
-                if (_replaced.Contains(quest.Name))
-                    continue;
-                expected++;
-                if (quests.ContainsKey(quest.Name))
-                    present++;
-                else
-                    logger.Warning($"{Tag} quest {quest.Name} did not load");
-            }
-        }
-
-        logger.Success($"{Tag} {present}/{expected} backported quests in the database");
     }
 }

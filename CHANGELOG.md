@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- For SPT 5.0. SPT 4.1 stays on 0.4.x
+- SPT 5.0 has nearly all of the 1.0 quests itself, so the mod no longer changes any of SPT's quests. It only adds the 7 that are missing: the five Compensation for Damage quests, Tickets, Please and Postponed Reward
+- No longer needs WTT-ServerCommonLib or WTT-ContentBackport
+- Tickets, Please no longer lists an UZI PRO offer as a reward, SPT 5.0 unlocks that one with another quest
+
 ## 0.4.6 (2026-11-28)
 
 - Quests 1.0 changed now show their 1.0 briefing instead of SPT's old one, 167 quests. Hunter, now All This Filth..., no longer talks about Shturman, Debut no longer asks for MP-133s, and the Gunsmith briefings have the new specs. The text comes from the EFT wiki
